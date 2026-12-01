@@ -8,15 +8,16 @@ git show "origin/$RAMA:p.bin" > $W/p.bin; dec $W/p.bin | tar -xz -C $W
 git show origin/base:v-hombre.bin > $W/rq.bin; dec $W/rq.bin | tar -xz -C $W/rq
 command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
 python -m pip install -q --upgrade pip
+if [ -f $W/motores.txt ] && ! grep -qw "$MOTOR" $W/motores.txt; then echo "omito $MOTOR"; exit 0; fi
 if [ "$MOTOR" = moss ]; then
-  git clone -q --shallow-since=2026-02-01 https://github.com/ggml-org/llama.cpp /tmp/llama
-  (cd /tmp/llama && git checkout -q "$(git rev-list -n1 --before=2026-03-12 HEAD)" && cmake -B build -DBUILD_SHARED_LIBS=ON -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF >/dev/null && cmake --build build --config Release -j4 >/dev/null)
-  git clone -q https://github.com/OpenMOSS/MOSS-TTS.git /tmp/moss
-  cd /tmp/moss && git checkout -q "$(git rev-list -n1 --before=2026-11-30 HEAD)"
-  python -m pip install -q -e ".[llama-cpp]" onnxruntime huggingface_hub
-  bash moss_tts_delay/llama_cpp/build_bridge.sh /tmp/llama
-  python -c "from huggingface_hub import snapshot_download as d; d('OpenMOSS-Team/MOSS-TTS-GGUF', local_dir='weights/MOSS-TTS-GGUF'); d('OpenMOSS-Team/MOSS-Audio-Tokenizer-ONNX', local_dir='weights/MOSS-Audio-Tokenizer-ONNX')"
-  PYTHONPATH=/tmp/moss python $R/scripts/prueba_moss.py $W/texto.json $W/rq/ref.wav $W/out
+  sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true; df -h / | tail -1
+  git clone -q --recurse-submodules --shallow-submodules --depth 1 https://github.com/pwilkin/openmoss /tmp/om
+  (cd /tmp/om && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j4 --target moss-tts-cli >/dev/null)
+  python -m pip install -q huggingface_hub
+  python -c "from huggingface_hub import snapshot_download as d; d('ilintar/moss-tts-gguf', local_dir='/tmp/mw', allow_patterns=['moss-tts-1.5-q8_0*'])"
+  ls -la /tmp/mw; MOD=$(ls /tmp/mw/moss-tts-1.5-q8_0*.gguf | grep -v extras | head -1)
+  ffmpeg -loglevel error -y -i $W/rq/ref.wav -ar 24000 -ac 1 $W/ref24.wav
+  python $R/scripts/prueba_moss.py $W/texto.json $W/ref24.wav $W/out /tmp/om/build/moss-tts-cli "$MOD"
 else
   python -m pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
   python -m pip install -q qwen-tts soundfile numpy
