@@ -1,0 +1,26 @@
+name: m
+on:
+  push:
+    branches: ["m-*"]
+permissions:
+  contents: write
+jobs:
+  muestra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        motor: [moss, qwen]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: bash scripts/muestras.sh
+        env:
+          K1: ${{ secrets.K1 }}
+          RAMA: ${{ github.ref_name }}
+          MOTOR: ${{ matrix.motor }}
