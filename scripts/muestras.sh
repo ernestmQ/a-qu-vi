@@ -13,7 +13,7 @@ if [ "$MOTOR" = moss ]; then
   sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true; df -h / | tail -1
   git clone -q --recurse-submodules --shallow-submodules --depth 1 https://github.com/pwilkin/openmoss /tmp/om
   (cd /tmp/om && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j4 --target moss-tts-cli >/dev/null)
-  python -m pip install -q huggingface_hub
+  python -m pip install -q huggingface_hub numpy soundfile
   python -c "from huggingface_hub import snapshot_download as d; d('ilintar/moss-tts-gguf', local_dir='/tmp/mw', allow_patterns=['moss-tts-1.5-q8_0*'])"
   ls -la /tmp/mw; MOD=$(ls /tmp/mw/moss-tts-1.5-q8_0*.gguf | grep -v extras | head -1)
   ffmpeg -loglevel error -y -i $W/rq/ref.wav -ar 24000 -ac 1 $W/ref24.wav
