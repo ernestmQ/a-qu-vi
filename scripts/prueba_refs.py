@@ -11,7 +11,9 @@ if not os.path.exists(f"{refs}/ref.txt"):
     from faster_whisper import WhisperModel
     wm = WhisperModel("small", device="cpu", compute_type="int8")
     for ref in sorted(glob.glob(f"{refs}/*.wav")):
-        segs = list(wm.transcribe(ref, language="es", vad_filter=True)[0]); a, sr = sf.read(ref, dtype="float32")
+        import subprocess
+        a16 = np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-i", ref, "-f", "f32le", "-ac", "1", "-ar", "16000", "-"], capture_output=True, check=True).stdout, np.float32)
+        segs = list(wm.transcribe(a16, language="es", vad_filter=True)[0]); a, sr = sf.read(ref, dtype="float32")
         open(f"{out}/transcripcion_{os.path.basename(ref)[:-4]}.txt", "w").write("\n".join(f"[{x.start:.1f}-{x.end:.1f}] {x.text.strip()}" for x in segs))
         sel = []
         for x in segs[1:]:
