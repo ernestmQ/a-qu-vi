@@ -18,6 +18,12 @@ if [ "$MOTOR" = moss ]; then
   ls -la /tmp/mw; MOD=$(ls /tmp/mw/moss-tts-1.5-q8_0*.gguf | grep -v extras | head -1)
   ffmpeg -loglevel error -y -i $W/rq/ref.wav -ar 24000 -ac 1 $W/ref24.wav
   python $R/scripts/prueba_moss.py $W/texto.json $W/ref24.wav $W/out /tmp/om/build/moss-tts-cli "$MOD"
+elif [ "$MOTOR" = parrafos ]; then   # voz «mia» por párrafos (producción), solo audio
+  mkdir -p $W/rm; git show origin/base:v-mia.bin > $W/rm.bin; dec $W/rm.bin | tar -xz -C $W/rm
+  python -m pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+  python -m pip install -q qwen-tts soundfile numpy faster-whisper
+  python $R/scripts/voz_parrafos.py $W/texto.json $W/vp $W/rm/ref.wav $W/rm/ref.txt
+  cp $W/vp/crudo.wav $W/out/parrafos.wav; cp $W/vp/manifest.json $W/out/parrafos.txt
 elif [ "$MOTOR" = qwenref ]; then
   python -m pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
   python -m pip install -q qwen-tts soundfile numpy faster-whisper

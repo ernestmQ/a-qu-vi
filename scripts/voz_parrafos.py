@@ -81,7 +81,8 @@ TX = [hablado(s) for s in datos]
 # párrafos: frases consecutivas del guion hasta PMAX caracteres o FMAX frases
 grupos, cur = [], []
 for i, t in enumerate(TX):
-    if cur and (sum(len(TX[j]) for j in cur) + len(t) > PMAX or len(cur) >= FMAX): grupos.append(cur); cur = []
+    otro = "p" in datos[i] and cur and datos[i]["p"] != datos[cur[-1]].get("p")   # párrafos marcados en el guion: se respetan
+    if cur and (otro or ("p" not in datos[i] and (sum(len(TX[j]) for j in cur) + len(t) > PMAX or len(cur) >= FMAX))): grupos.append(cur); cur = []
     cur.append(i)
 if cur: grupos.append(cur)
 
