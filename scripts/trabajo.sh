@@ -23,7 +23,8 @@ elif [ "$VOZ" = padre ]; then
 else
   mkdir -p $W/rq; git show "origin/base:v-$VOZ.bin" > $W/rq.bin; dec $W/rq.bin | tar -xz -C $W/rq
   if [ -f "$W/vp/$N.flac" ]; then export AQ_PREVIA="$W/vp/$N.flac" AQ_PREVIA_MAN="$W/vp/$N.json"; fi
-  python scripts/voz_qwen.py "$W/g/$N.json" $V $W/rq/ref.wav $W/rq/ref.txt
+  if [ "$VOZ" = mia ]; then python scripts/voz_parrafos.py "$W/g/$N.json" $V $W/rq/ref.wav $W/rq/ref.txt   # por párrafos + palabras
+  else python scripts/voz_qwen.py "$W/g/$N.json" $V $W/rq/ref.wav $W/rq/ref.txt; fi
   cp $V/crudo.wav $V/conv.wav
 fi
 [ -n "${REUSO:-}" ] || ffmpeg -loglevel error -y -i $V/conv.wav -ar 48000 $V/voiceover.wav
@@ -32,10 +33,16 @@ mkdir -p public/voz/x && cp $V/voiceover.wav public/voz/x/voiceover.wav
 cp $V/manifest.json src/pk/m.json
 printf 'import React from "react";\nimport { %s } from "../%s";\nimport m from "./m.json";\nexport const COMPS: { id: string; component: React.FC<any>; manifest: unknown }[] = [{ id: "%s", component: %s, manifest: m }];\n' "$EXP" "$MOD" "$COMP" "$EXP" > src/pk/index.ts
 python3 -c "import json;json.dump({'manifest':json.load(open('$V/manifest.json')),'audio':'voz/x/voiceover.wav','etiqueta':'portada'},open('$V/props.json','w'))"
-npx remotion render "$COMP" $V/bruto.mp4 --props=$V/props.json --log=error >/dev/null
+# tramo opcional (prueba): "sNN-sMM" en la lista → solo esos fotogramas
+FR=$(python3 -c "
+import json;e=json.load(open('$W/lista.json'))[$I];tr=e.get('tramo')
+if tr:
+  a,b=tr.split('-');S={s['id']:s for s in json.load(open('$V/manifest.json'))['segments']}
+  print(f\"{max(0,round((S[a]['start']-0.5)*30))}-{round((S[b]['end']+0.9)*30)}\")")
+npx remotion render "$COMP" $V/bruto.mp4 --props=$V/props.json --log=error ${FR:+--frames=$FR} >/dev/null
 ffmpeg -loglevel error -y -i $V/bruto.mp4 -c:v copy -af loudnorm=I=-16:TP=-1.5:LRA=11 -ar 48000 -c:a aac -b:a 160k -movflags +faststart $V/final.mp4
 T0=$(python3 -c "import json;print(round(json.load(open('$V/manifest.json'))['segments'][0]['start']+0.7,2))")
-ffmpeg -loglevel error -y -ss $T0 -i $V/final.mp4 -frames:v 1 -vf scale=960:-1 -q:v 3 $V/poster.jpg
+ffmpeg -loglevel error -y -ss $T0 -i $V/final.mp4 -frames:v 1 -vf scale=960:-1 -q:v 3 $V/poster.jpg || ffmpeg -loglevel error -y -i $V/final.mp4 -frames:v 1 -vf scale=960:-1 -q:v 3 $V/poster.jpg
 # voz cruda (sin normalizar) para la caché por frase; si la voz se reutilizó sin cruda, no se guarda (estaría normalizada)
 if [ -f "$W/vc/$N.cruda.flac" ]; then cp "$W/vc/$N.cruda.flac" $V/voz.flac; elif [ -z "${REUSO:-}" ]; then ffmpeg -loglevel error -y -i $V/conv.wav -ar 24000 -ac 1 -c:a flac $V/voz.flac; fi
 tar -czf $V/r.tgz -C $V final.mp4 poster.jpg manifest.json qa.json $( [ -f $V/voz.flac ] && echo voz.flac )

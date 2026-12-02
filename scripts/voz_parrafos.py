@@ -1,0 +1,88 @@
+"""Narración con Qwen3-TTS 1.7B Base clonando una voz fija, POR PÁRRAFOS (suena a persona explicando, no a locutor),
+con alineación por palabras (faster-whisper) para cortar las frases y sincronizar la animación palabra a palabra.
+Uso: python scripts/voz_parrafos.py <guion.json> <dir_salida> <ref.wav> <ref.txt>
+Salida: crudo.wav y manifest.json (segmentos con start/end y «palabras»: [[texto, inicio, fin], ...] en segundos de la pista)."""
+import json, os, re, sys, time, unicodedata
+import numpy as np, soundfile as sf, torch
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from numeros import para_voz
+from qwen_tts import Qwen3TTSModel
+
+g, d, ref, reft = sys.argv[1:5]; os.makedirs(d, exist_ok=True)
+PAUSA_P = float(os.environ.get("AQ_PAUSA_P", "0.75"))      # silencio entre párrafos
+PMAX = int(os.environ.get("AQ_PMAX", "430"))               # caracteres máximos por párrafo
+FMAX = int(os.environ.get("AQ_FMAX", "4"))                 # frases del guion máximas por párrafo
+torch.set_num_threads(os.cpu_count() or 4)
+m = Qwen3TTSModel.from_pretrained("Qwen/Qwen3-TTS-12Hz-1.7B-Base", device_map="cpu", dtype=torch.float32)
+P = m.create_voice_clone_prompt(ref_audio=ref, ref_text=open(reft).read().strip())
+SR = 24000
+from faster_whisper import WhisperModel
+asr = WhisperModel("small", device="cpu", compute_type="int8")
+
+def hablado(s):
+    t = para_voz(s.get("sub") or s["text"]).replace("{", "").replace("}", "")
+    for a, b in ((r"\bMAD\b", "eme a de"), (r"\bcvxpy\b", "ce uve equis pai"), (r"\bHRP\b", "hache erre pe"),
+                 (r"\bopera\b", "opéra"), (r"\bOpera\b", "Opéra")): t = re.sub(a, b, t)  # «opera» (verbo): tilde de ayuda
+    return t
+
+def norm(t):
+    t = unicodedata.normalize("NFKD", t.lower()); t = "".join(c for c in t if not unicodedata.combining(c))
+    return re.sub(r"[^a-zñ0-9]+", "", t)
+
+def recorta(a, u=0.01):
+    i = np.where(np.abs(a) > u)[0]
+    return a[max(0, i[0] - int(.03 * SR)): i[-1] + int(.08 * SR)] if len(i) else a
+
+def genera(t):
+    """Genera un párrafo entero; si la duración por carácter es anómala (cortes o divagaciones), reintenta con otra semilla."""
+    global SR
+    mejor = None
+    for semilla in (7, 11, 23, 31):
+        torch.manual_seed(semilla)
+        w, SR = m.generate_voice_clone(text=t, language="spanish", voice_clone_prompt=P)
+        a = recorta(np.asarray(w[0], dtype=np.float32).reshape(-1)); r = len(a) / SR / max(len(t), 1)
+        if mejor is None or abs(r - 0.064) < abs(mejor[1] - 0.064): mejor = (a, r)
+        if 0.045 <= r <= 0.090: break
+        print(f"  reintento ({r:.3f} s/car): {t[:70]}", flush=True)
+    return mejor[0]
+
+def palabras(a):
+    import torchaudio.functional as AF
+    a16 = AF.resample(torch.from_numpy(a), SR, 16000).numpy()
+    segs, _ = asr.transcribe(a16, language="es", word_timestamps=True, vad_filter=False)
+    return [(w.word.strip(), w.start, w.end) for s in segs for w in (s.words or []) if norm(w.word)]
+
+datos = json.load(open(g))["segments"]
+TX = [hablado(s) for s in datos]
+# párrafos: frases consecutivas del guion hasta PMAX caracteres o FMAX frases
+grupos, cur = [], []
+for i, t in enumerate(TX):
+    if cur and (sum(len(TX[j]) for j in cur) + len(t) > PMAX or len(cur) >= FMAX): grupos.append(cur); cur = []
+    cur.append(i)
+if cur: grupos.append(cur)
+
+t0 = time.time(); pista, segs, t = [np.zeros(int(0.4 * SR), np.float32)], [], 0.4
+for gi, gr in enumerate(grupos):
+    texto = " ".join(TX[j] for j in gr); a = genera(texto); dur = len(a) / SR
+    W = palabras(a)
+    # fronteras entre frases: proporción de caracteres del guion → palabra de Whisper con la misma proporción acumulada
+    cs = np.cumsum([len(norm(TX[j])) for j in gr]); tot = cs[-1]
+    wl = np.array([len(norm(w[0])) for w in W], float); wc = np.cumsum(wl) / wl.sum() if len(W) else np.array([])
+    cortes = [0.0]
+    for k in range(len(gr) - 1):
+        r = cs[k] / tot
+        if len(W) >= 2:
+            i = int(np.argmin(np.abs(wc - r))); i = min(i, len(W) - 2)
+            cortes.append((W[i][2] + W[i + 1][1]) / 2)
+        else:
+            cortes.append(dur * r)
+    cortes.append(dur)
+    for k, j in enumerate(gr):
+        a0, a1 = cortes[k], cortes[k + 1]
+        pw = [[w[0], round(t + w[1], 3), round(t + w[2], 3)] for w in W if a0 - 0.02 <= (w[1] + w[2]) / 2 < a1]
+        segs.append({**datos[j], "voz": TX[j], "start": round(t + a0, 3), "duration": round(a1 - a0, 3), "end": round(t + a1, 3), "palabras": pw})
+    pista += [a, np.zeros(int(PAUSA_P * SR), np.float32)]; t += dur + PAUSA_P
+    print(f"párrafo {gi + 1}/{len(grupos)} ({', '.join(datos[j]['id'] for j in gr)}): {dur:.1f} s, {len(W)} palabras ({time.time() - t0:.0f} s)", flush=True)
+sf.write(f"{d}/crudo.wav", np.concatenate(pista), SR)
+json.dump({"provider": "qwen3-tts-1.7b-base-parrafos", "duration": round(segs[-1]["end"], 3), "segments": segs},
+          open(f"{d}/manifest.json", "w"), ensure_ascii=False, indent=1)
