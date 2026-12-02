@@ -34,23 +34,47 @@ def recorta(a, u=0.01):
     return a[max(0, i[0] - int(.03 * SR)): i[-1] + int(.08 * SR)] if len(i) else a
 
 def genera(t):
-    """Genera un párrafo entero; si la duración por carácter es anómala (cortes o divagaciones), reintenta con otra semilla."""
+    """Genera un párrafo entero. Se descarta la toma si la duración por carácter es anómala o si, oída literalmente,
+    tiene tartamudeos o repeticiones («empe, empe, empecemos»); se reintenta con otra semilla y, si ninguna sale limpia,
+    se queda la de menos fallos."""
     global SR
     mejor = None
-    for semilla in (7, 11, 23, 31):
+    for semilla in (7, 11, 23, 31, 47, 59):
         torch.manual_seed(semilla)
         w, SR = m.generate_voice_clone(text=t, language="spanish", voice_clone_prompt=P)
         a = recorta(np.asarray(w[0], dtype=np.float32).reshape(-1)); r = len(a) / SR / max(len(t), 1)
-        if mejor is None or abs(r - 0.064) < abs(mejor[1] - 0.064): mejor = (a, r)
-        if 0.045 <= r <= 0.090: break
-        print(f"  reintento ({r:.3f} s/car): {t[:70]}", flush=True)
-    return mejor[0]
+        W = palabras(a); f = fallos(t, W)
+        nota = len(f) * 10 + (0 if 0.045 <= r <= 0.090 else 5) + abs(r - 0.064)
+        if mejor is None or nota < mejor[0]: mejor = (nota, a, W)
+        if not f and 0.045 <= r <= 0.090: break
+        print(f"  reintento (semilla {semilla}, {r:.3f} s/car, fallos {f}): {t[:60]}", flush=True)
+    if mejor[0] >= 5: print(f"  AVISO: sin toma limpia; queda la de nota {mejor[0]:.1f}: {t[:60]}", flush=True)
+    return mejor[1], mejor[2]
+
+LITERAL = "Eh... em, empe... empecemos. Bueno, o sea, este, la, la cartera."
 
 def palabras(a):
     import torchaudio.functional as AF
     a16 = AF.resample(torch.from_numpy(a), SR, 16000).numpy()
-    segs, _ = asr.transcribe(a16, language="es", word_timestamps=True, vad_filter=False)
+    segs, _ = asr.transcribe(a16, language="es", word_timestamps=True, vad_filter=False, initial_prompt=LITERAL,
+                             condition_on_previous_text=False)
     return [(w.word.strip(), w.start, w.end) for s in segs for w in (s.words or []) if norm(w.word)]
+
+def fallos(t, W):
+    """Tartamudeos, repeticiones o palabras sobrantes: lo oído (literal) frente al texto. Devuelve la lista de problemas."""
+    import difflib
+    esp = [norm(x) for x in t.split() if norm(x)]; oi = [norm(w[0]) for w in W]
+    mal = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, esp, oi, autojunk=False).get_opcodes():
+        if op == "replace" and "".join(oi[j1:j2]) == "".join(esp[i1:i2]): continue   # «strategy quant» = «StrategyQuant»
+        extra = oi[j1:j2] if op == "insert" else (oi[j1:j2 - (i2 - i1)] if op == "replace" and j2 - j1 > i2 - i1 else [])
+        vecinas = esp[max(0, i1 - 1): i2 + 1]
+        for x in extra:   # sobrante que es un trozo o copia de una palabra vecina = tartamudeo/repetición
+            if any(v.startswith(x) or x == v for v in vecinas if len(x) >= 2): mal.append(x)
+        if op == "insert" and j2 - j1 >= 3: mal.append("+" + " ".join(oi[j1:j2]))
+    for k in range(1, len(oi)):   # palabra repetida seguida que el texto no repite
+        if oi[k] == oi[k - 1] and len(oi[k]) > 2 and not any(esp[q] == esp[q - 1] == oi[k] for q in range(1, len(esp))): mal.append(oi[k] * 2)
+    return mal
 
 datos = json.load(open(g))["segments"]
 TX = [hablado(s) for s in datos]
@@ -63,8 +87,7 @@ if cur: grupos.append(cur)
 
 t0 = time.time(); pista, segs, t = [np.zeros(int(0.4 * SR), np.float32)], [], 0.4
 for gi, gr in enumerate(grupos):
-    texto = " ".join(TX[j] for j in gr); a = genera(texto); dur = len(a) / SR
-    W = palabras(a)
+    texto = " ".join(TX[j] for j in gr); a, W = genera(texto); dur = len(a) / SR
     # fronteras entre frases: proporción de caracteres del guion → palabra de Whisper con la misma proporción acumulada
     cs = np.cumsum([len(norm(TX[j])) for j in gr]); tot = cs[-1]
     wl = np.array([len(norm(w[0])) for w in W], float); wc = np.cumsum(wl) / wl.sum() if len(W) else np.array([])
