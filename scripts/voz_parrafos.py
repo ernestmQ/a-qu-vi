@@ -73,6 +73,9 @@ for gi, gr in enumerate(grupos):
         r = cs[k] / tot
         if len(W) >= 2:
             i = int(np.argmin(np.abs(wc - r))); i = min(i, len(W) - 2)
+            # se ajusta al final de frase (punto, interrogación…) más cercano en ±3 palabras; si hay dos, el de mayor pausa
+            cand = [j for j in range(max(0, i - 3), min(len(W) - 1, i + 4)) if re.search(r"[.?!:;…]$", W[j][0])]
+            if cand: i = min(cand, key=lambda j: (abs(j - i), -(W[j + 1][1] - W[j][2])))
             cortes.append((W[i][2] + W[i + 1][1]) / 2)
         else:
             cortes.append(dur * r)
