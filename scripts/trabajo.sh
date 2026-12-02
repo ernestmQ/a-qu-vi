@@ -23,7 +23,10 @@ elif [ "$VOZ" = padre ]; then
 else
   mkdir -p $W/rq; git show "origin/base:v-$VOZ.bin" > $W/rq.bin; dec $W/rq.bin | tar -xz -C $W/rq
   if [ -f "$W/vp/$N.flac" ]; then export AQ_PREVIA="$W/vp/$N.flac" AQ_PREVIA_MAN="$W/vp/$N.json"; fi
-  if [ "$VOZ" = mia ]; then python scripts/voz_parrafos.py "$W/g/$N.json" $V $W/rq/ref.wav $W/rq/ref.txt   # por párrafos + palabras
+  if [ "$VOZ" = mia-vox ]; then   # VoxCPM2 Ultimate Cloning con la referencia fija de la grabación del usuario (elegida el 3-12-2026)
+    python -m pip install -q voxcpm
+    python scripts/estilo/narrar.py --motor voxcpm --ref-wav $W/rq/ref.wav --ref-txt $W/rq/ref.txt --guion "$W/g/$N.json" --salida $V --nombre crudo
+  elif [ "$VOZ" = mia ]; then python scripts/voz_parrafos.py "$W/g/$N.json" $V $W/rq/ref.wav $W/rq/ref.txt   # por párrafos + palabras
   else python scripts/voz_qwen.py "$W/g/$N.json" $V $W/rq/ref.wav $W/rq/ref.txt; fi
   cp $V/crudo.wav $V/conv.wav
 fi

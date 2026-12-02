@@ -122,13 +122,17 @@ def toma(motor, t, rango):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--motor", required=True, choices=MOTORES); ap.add_argument("--perfil", required=True)
+    ap.add_argument("--motor", required=True, choices=MOTORES); ap.add_argument("--perfil")
     ap.add_argument("--guion", required=True); ap.add_argument("--salida", required=True)
     ap.add_argument("--ref", default="auto"); ap.add_argument("--solo", default=""); ap.add_argument("--nombre", default=None)
+    ap.add_argument("--ref-wav"); ap.add_argument("--ref-txt"); ap.add_argument("--velocidad", type=float, default=6.45)
     o = ap.parse_args(); os.makedirs(os.path.join(o.salida, "parrafos"), exist_ok=True)
     torch.set_num_threads(os.cpu_count() or 4)
-    ref, txt, tomados, P = referencia(o.perfil, o.ref, o.salida)
-    vm = P["prosodia_media"].get("silabas_s", 5.5); rango = (vm * 0.72, vm * 1.3)
+    if o.ref_wav:   # producción: referencia fija (siempre la misma, para que la voz no cambie entre vídeos)
+        ref, txt, tomados, vm = o.ref_wav, open(o.ref_txt).read().strip(), ["fija"], o.velocidad
+    else:
+        ref, txt, tomados, P = referencia(o.perfil, o.ref, o.salida); vm = P["prosodia_media"].get("silabas_s", 5.5)
+    rango = (vm * 0.72, vm * 1.3)
     print(f"referencia {tomados[0]}–{tomados[-1]} ({len(leer(ref)) / SR:.1f} s); velocidad del perfil {vm} sil/s", flush=True)
     t0 = time.time(); motor = MOTORES[o.motor](ref, txt); print(f"motor {o.motor} cargado ({time.time() - t0:.0f} s)", flush=True)
     datos = leer_guion(o.guion); solo = set(filter(None, o.solo.split(",")))
