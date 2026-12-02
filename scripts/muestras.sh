@@ -24,6 +24,16 @@ elif [ "$MOTOR" = parrafos ]; then   # voz «mia» por párrafos (producción), 
   python -m pip install -q qwen-tts soundfile numpy faster-whisper
   python $R/scripts/voz_parrafos.py $W/texto.json $W/vp $W/rm/ref.wav $W/rm/ref.txt
   cp $W/vp/crudo.wav $W/out/parrafos.wav; cp $W/vp/manifest.json $W/out/parrafos.txt
+elif [ "$MOTOR" = miavox ]; then   # voz de producción (VoxCPM2 Ultimate, referencia fija): dos pasadas para comprobar que suena igual
+  mkdir -p $W/rm; git show origin/base:v-mia-vox.bin > $W/rm.bin; dec $W/rm.bin | tar -xz -C $W/rm
+  python -m pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+  python -m pip install -q voxcpm soundfile numpy faster-whisper
+  for k in 1 2; do python $R/scripts/estilo/narrar.py --motor voxcpm --ref-wav $W/rm/ref.wav --ref-txt $W/rm/ref.txt --guion $W/texto.json --salida $W/vx$k --nombre pasada$k
+    cp $W/vx$k/pasada$k.wav $W/out/; cp $W/vx$k/manifest.json $W/out/pasada$k.txt; done
+  python -c "
+import soundfile as sf,numpy as np
+a,_=sf.read('$W/out/pasada1.wav');b,_=sf.read('$W/out/pasada2.wav');n=min(len(a),len(b))
+print('duraciones',len(a)/24000,len(b)/24000,'idénticas' if len(a)==len(b) and np.allclose(a,b,atol=1e-4) else 'distintas', 'dif max',float(np.abs(a[:n]-b[:n]).max()))" | tee $W/out/consistencia.txt
 elif [ "$MOTOR" = qwenref ]; then
   python -m pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
   python -m pip install -q qwen-tts soundfile numpy faster-whisper
