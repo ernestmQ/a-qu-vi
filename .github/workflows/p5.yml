@@ -2,7 +2,7 @@ name: p5
 'on':
   push:
     branches:
-    - e-*
+    - ev5-*
 permissions:
   contents: write
 env:
