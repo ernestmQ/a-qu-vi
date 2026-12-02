@@ -45,7 +45,8 @@ datos = json.load(open(g)); t0 = time.time(); reusadas = 0
 pista, segs, t = [np.zeros(int(0.4 * SR), np.float32)], [], 0.4
 for s in datos["segments"]:
     texto = para_voz(s.get("sub") or s["text"]).replace("{", "").replace("}", "")
-    for a, b in ((r"\bMAD\b", "eme a de"), (r"\bcvxpy\b", "ce uve equis pai"), (r"\bHRP\b", "hache erre pe")): texto = re.sub(a, b, texto)
+    for a, b in ((r"\bMAD\b", "eme a de"), (r"\bcvxpy\b", "ce uve equis pai"), (r"\bHRP\b", "hache erre pe"),
+                 (r"\bopera\b", "opéra"), (r"\bOpera\b", "Opéra")): texto = re.sub(a, b, texto)  # «opera» (verbo): tilde de ayuda para que no suene «ópera»
     clave = ("voz", texto) if ("voz", texto) in PREVIA else ("txt", s.get("sub") or s["text"])
     if clave in PREVIA and len(PREVIA[clave]) > SR // 2:
         a = PREVIA[clave]; reusadas += 1
