@@ -20,12 +20,12 @@ if [ "$MOTOR" = moss ]; then
   python $R/scripts/prueba_moss.py $W/texto.json $W/ref24.wav $W/out /tmp/om/build/moss-tts-cli "$MOD"
 elif [ "$MOTOR" = qwenref ]; then
   python -m pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-  python -m pip install -q qwen-tts soundfile numpy
+  python -m pip install -q qwen-tts soundfile numpy faster-whisper
   python $R/scripts/prueba_refs.py qwen $W/texto.json $W/refs $W/out
 elif [ "$MOTOR" = higgsref ]; then
   sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
   python -m pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-  python -m pip install -q "transformers>=5.5" accelerate soundfile numpy
+  python -m pip install -q "transformers>=5.5" accelerate soundfile numpy faster-whisper
   python $R/scripts/prueba_refs.py higgs $W/texto.json $W/refs $W/out
 elif [ "$MOTOR" = higgs ]; then
   sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true; df -h / | tail -1
@@ -42,7 +42,7 @@ else
   python -m pip install -q qwen-tts soundfile numpy
   python $R/scripts/prueba_qwen.py $W/texto.json $W/rq/ref.wav $W/rq/ref.txt $W/out
 fi
-ls -la $W/out; cd $W/out && tar -czf $W/r.tgz *.wav
+ls -la $W/out; cd $W/out && tar -czf $W/r.tgz *.wav $(ls *.txt 2>/dev/null)
 openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K1 -in $W/r.tgz -out $W/out.bin
 cd $R; O="o-${RAMA#m-}-$MOTOR"
 B=$(git hash-object -w $W/out.bin); TR=$(printf '100644 blob %s\tout.bin\n' "$B" | git mktree)
