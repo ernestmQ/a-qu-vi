@@ -60,12 +60,27 @@ def rasgos(a, W, texto):
     for i, j in m.items():
         w = W[j]; s0, s1 = int(w[1] / HOP), max(int(w[1] / HOP) + 1, int(w[2] / HOP))
         tono = f0[s0:s1]; tono = tono[np.isfinite(tono)]
-        R[i] = {"dur": w[2] - w[1], "f0": float(np.median(tono)) if len(tono) >= 3 else np.nan, "en": float(np.mean(en[s0:s1])) if s1 <= len(en) else np.nan}
+        R[i] = {"dur": w[2] - w[1], "dur_sil": (w[2] - w[1]) / silabas(w[0]), "f0": float(np.median(tono)) if len(tono) >= 3 else np.nan,
+                "en": float(np.mean(en[s0:s1])) if s1 <= len(en) else np.nan}
+    # tono sin la caída natural a lo largo de la frase: lo que queda son los acentos y énfasis propios del hablante
+    ks = sorted(R); f = np.array([R[k]["f0"] for k in ks]); ok = np.isfinite(f)
+    if ok.sum() >= 5:
+        c = np.polyfit(np.array(ks)[ok], f[ok], 1)
+        for k, v in zip(ks, f): R[k]["f0_det"] = v - np.polyval(c, k)
+    else:
+        for k in ks: R[k]["f0_det"] = np.nan
     inv = {j: i for i, j in m.items()}
     pausas = {inv[j]: W[j + 1][1] - W[j][2] for j in range(len(W) - 1) if j in inv and W[j + 1][1] - W[j][2] >= 0.18}
     habla = max(0.3, (W[-1][2] - W[0][1]) - sum(pausas.values())) if W else 1
     tf = f0[np.isfinite(f0)]
-    return {"palabras": R, "pausas": pausas, "silabas_s": silabas(texto) / habla,
+    # variación del tempo entre tramos de habla (entre pausas): la gente acelera y frena; una voz «leída» va uniforme
+    tramos, ini = [], 0
+    for j in range(len(W)):
+        if j == len(W) - 1 or W[j + 1][1] - W[j][2] >= 0.18:
+            d = W[j][2] - W[ini][1]
+            if d > 0.6: tramos.append(sum(silabas(w[0]) for w in W[ini:j + 1]) / d)
+            ini = j + 1
+    return {"tempo_cv": float(np.std(tramos) / np.mean(tramos)) if len(tramos) >= 2 else np.nan,"palabras": R, "pausas": pausas, "silabas_s": silabas(texto) / habla,
             "f0_rango": float(np.percentile(tf, 95) - np.percentile(tf, 5)) if len(tf) > 10 else np.nan,
             "f0_sd": float(np.std(tf)) if len(tf) > 10 else np.nan, "pausa_total": sum(pausas.values()), "dur": len(a) / SR}
 
@@ -83,7 +98,8 @@ def compara(real, gen):
     return {"ritmo_relacion": gen["silabas_s"] / real["silabas_s"], "ritmo_corr_dur": c("dur"),
             "pausas_f1": 2 * prec * rec / (prec + rec) if prec + rec else 0.0, "pausas_relacion": (gen["pausa_total"] + 0.05) / (real["pausa_total"] + 0.05),
             "tono_corr": c("f0"), "tono_rango_relacion": gen["f0_rango"] / real["f0_rango"], "energia_corr": c("en"),
-            "dur_relacion": gen["dur"] / real["dur"]}
+            "dur_relacion": gen["dur"] / real["dur"], "ritmo_corr_silaba": c("dur_sil"), "tono_corr_acentos": c("f0_det"),
+            "tono_sd_relacion": gen["f0_sd"] / real["f0_sd"], "tempo_cv_relacion": (gen["tempo_cv"] + 0.02) / (real["tempo_cv"] + 0.02)}
 
 
 def puntos(m):
@@ -91,9 +107,11 @@ def puntos(m):
     lim = lambda x: float(np.clip(x, 0, 100))
     rel = lambda r, tol: lim(100 * (1 - abs(np.log(max(r, 1e-3))) / np.log(tol)))
     return {"similitud_vocal": lim(100 * (m["sim_voz"] - 0.3) / 0.6),
-            "ritmo": lim(0.5 * rel(m["ritmo_relacion"], 1.5) + 0.5 * 100 * max(0, np.nan_to_num(m["ritmo_corr_dur"]))),
+            "ritmo": lim(0.3 * rel(m["ritmo_relacion"], 1.5) + 0.5 * 100 * max(0, np.nan_to_num(m["ritmo_corr_silaba"]))
+                         + 0.2 * rel(np.nan_to_num(m["tempo_cv_relacion"], nan=1.0), 2.5)),
             "pausas": lim(0.6 * 100 * m["pausas_f1"] + 0.4 * rel(m["pausas_relacion"], 3)),
-            "entonacion": lim(0.6 * 100 * max(0, np.nan_to_num(m["tono_corr"])) + 0.4 * rel(m["tono_rango_relacion"], 2)),
+            "entonacion": lim(0.6 * 100 * max(0, np.nan_to_num(m["tono_corr_acentos"])) + 0.2 * rel(m["tono_rango_relacion"], 2)
+                              + 0.2 * rel(np.nan_to_num(m["tono_sd_relacion"], nan=1.0), 2)),
             "enfasis": lim(100 * max(0, np.nan_to_num(m["energia_corr"]))),
             "naturalidad": lim(100 * (m["mos"] - 1) / (m["mos_real"] - 1)) if m["mos_real"] > 1 else np.nan}
 
