@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Muestras de voz (MOTOR = moss | qwen): descifra el texto y la referencia, genera y sube el resultado cifrado a o-<etiqueta>-<motor>.
+# Muestras de voz (MOTOR = moss | qwen | higgs | voxcpm): descifra el texto y la referencia, genera y sube el resultado cifrado a o-<etiqueta>-<motor>.
 set -euo pipefail
 W=/tmp/w; mkdir -p $W/out $W/rq; R=$GITHUB_WORKSPACE
 dec() { openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K1 -in "$1"; }
@@ -18,12 +18,22 @@ if [ "$MOTOR" = moss ]; then
   ls -la /tmp/mw; MOD=$(ls /tmp/mw/moss-tts-1.5-q8_0*.gguf | grep -v extras | head -1)
   ffmpeg -loglevel error -y -i $W/rq/ref.wav -ar 24000 -ac 1 $W/ref24.wav
   python $R/scripts/prueba_moss.py $W/texto.json $W/ref24.wav $W/out /tmp/om/build/moss-tts-cli "$MOD"
+elif [ "$MOTOR" = higgs ]; then
+  sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true; df -h / | tail -1
+  python -m pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+  python -m pip install -q "transformers>=5.5" accelerate soundfile numpy
+  python $R/scripts/prueba_higgs.py $W/texto.json $W/rq/ref.wav $W/rq/ref.txt $W/out
+elif [ "$MOTOR" = voxcpm ]; then
+  sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true; df -h / | tail -1
+  python -m pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+  python -m pip install -q voxcpm soundfile numpy
+  python $R/scripts/prueba_voxcpm.py $W/texto.json $W/rq/ref.wav $W/rq/ref.txt $W/out
 else
   python -m pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
   python -m pip install -q qwen-tts soundfile numpy
   python $R/scripts/prueba_qwen.py $W/texto.json $W/rq/ref.wav $W/rq/ref.txt $W/out
 fi
-cd $W/out && tar -czf $W/r.tgz *.wav
+ls -la $W/out; cd $W/out && tar -czf $W/r.tgz *.wav
 openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K1 -in $W/r.tgz -out $W/out.bin
 cd $R; O="o-${RAMA#m-}-$MOTOR"
 B=$(git hash-object -w $W/out.bin); TR=$(printf '100644 blob %s\tout.bin\n' "$B" | git mktree)
