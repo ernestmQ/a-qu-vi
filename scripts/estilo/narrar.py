@@ -12,7 +12,7 @@
 import argparse, json, os, re, sys, time
 import numpy as np, torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from comun import SR, leer, escribir, exportar_mp3, remuestrea, transcribe, fallos, norm, para_voz, guarda_json, recorta, silabas
+from comun import SR, leer, escribir, exportar_mp3, remuestrea, transcribe, fallos, faltan, norm, para_voz, guarda_json, recorta, silabas
 
 PAUSA_P = float(os.environ.get("AQ_PAUSA_P", "0.95"))    # entre párrafos (0,75 + 0,2 de final de frase)
 PAUSA_F = float(os.environ.get("AQ_PAUSA_F", "0.2"))     # silencio extra al final de cada frase dentro del párrafo (guía §3)
@@ -123,7 +123,7 @@ def toma(motor, t, rango):
     for semilla in (7, 11, 23, 31, 47, 59)[: int(os.environ.get("AQ_TOMAS", "6"))]:
         torch.manual_seed(semilla); np.random.seed(semilla)
         a, sr = motor.gen(t); a = recorta(remuestrea(a, sr, SR))
-        W = transcribe(a); f = fallos(t, W)
+        W = transcribe(a); f = fallos(t, W) + ["falta:" + x for x in faltan(t, W)]
         pausas = sum(h for h in (W[k + 1][1] - W[k][2] for k in range(len(W) - 1)) if h >= 0.18)
         habla = max(0.3, (W[-1][2] - W[0][1]) - pausas) if W else len(a) / SR   # como en el perfil: sin pausas
         v = silabas(t) / habla; fuera = not (rango[0] <= v <= rango[1])
@@ -146,7 +146,7 @@ def main():
         ref, txt, tomados, vm = o.ref_wav, open(o.ref_txt).read().strip(), ["fija"], o.velocidad
     else:
         ref, txt, tomados, P = referencia(o.perfil, o.ref, o.salida); vm = P["prosodia_media"].get("silabas_s", 5.5)
-    rango = (vm * 0.72, vm * 1.3)
+    rango = (vm * 0.72, vm * float(os.environ.get("AQ_VMAX", "1.06")))   # 6,45 × 1,06 ≈ 6,8 sílabas/s: más rápido, la voz se traga sílabas
     print(f"referencia {tomados[0]}–{tomados[-1]} ({len(leer(ref)) / SR:.1f} s); velocidad del perfil {vm} sil/s", flush=True)
     t0 = time.time(); motor = MOTORES[o.motor](ref, txt); print(f"motor {o.motor} cargado ({time.time() - t0:.0f} s)", flush=True)
     datos = leer_guion(o.guion); solo = set(filter(None, o.solo.split(",")))

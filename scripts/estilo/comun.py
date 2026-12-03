@@ -82,6 +82,16 @@ def fallos(t, W):
     return mal
 
 
+def faltan(t, W):
+    """Palabras del texto que no se oyen (sílabas tragadas, «por ciento» que desaparece…). Cifras y símbolos se pasan a letra en los dos lados; se ignoran las palabras de 1–2 letras, que el transcriptor pierde a menudo."""
+    esp = palabras_de(para_voz(t)); oi = palabras_de(para_voz(" ".join(w[0] for w in W))); mal = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, esp, oi, autojunk=False).get_opcodes():
+        if op in ("delete", "replace"):
+            if op == "replace" and "".join(esp[i1:i2]) == "".join(oi[j1:j2]): continue
+            mal += [x for x in esp[i1:i2] if len(x) > 2]
+    return mal
+
+
 def wer(t, W):
     esp = palabras_de(t); oi = [norm(w[0]) for w in W]
     sm = difflib.SequenceMatcher(None, esp, oi, autojunk=False)
