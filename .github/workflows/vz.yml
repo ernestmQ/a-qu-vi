@@ -73,6 +73,7 @@ jobs:
           git show "origin/$RAMA:p.bin" > $W/p.bin; dec $W/p.bin | tar -xz -C $W
           git show "origin/base:v-mia-vox.bin" > $W/rq.bin; dec $W/rq.bin | tar -xz -C $W/rq
           N=$(python3 -c "import json;print(json.load(open('$W/lista.json'))[${{ matrix.x.i }}]['n'])")
+          export AQ_TOMAS=4   # como mucho 4 tomas por párrafo (evita esperas de 25 min)
           python scripts/estilo/narrar.py --motor voxcpm --ref-wav $W/rq/ref.wav --ref-txt $W/rq/ref.txt --guion "$W/g/$N.json" --salida $W/o/${{ matrix.x.p }} --nombre x --solo ${{ matrix.x.p }}
           rm -f $W/o/${{ matrix.x.p }}/x.mp3
           tar -czf /tmp/pp.tgz -C $W/o ${{ matrix.x.p }}
