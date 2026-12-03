@@ -169,11 +169,11 @@ def main():
         # pausa de final de frase: se mete en el silencio real más cercano a cada corte interno
         if PAUSA_F > 0 and len(gr) > 1:
             cortes = [0.0] + [silencio_cercano(a, c) for c in cortes[1:-1]] + [dur]
-            trozos, f = [], int(0.004 * SR)
+            trozos, fd = [], int(0.004 * SR)
             for k in range(len(gr)):
                 x = a[int(cortes[k] * SR): int(cortes[k + 1] * SR)].copy()
-                if k: x[:f] *= np.linspace(0, 1, f)
-                if k < len(gr) - 1: x[-f:] *= np.linspace(1, 0, f); trozos += [x, np.zeros(int(PAUSA_F * SR), np.float32)]
+                if k: x[:fd] *= np.linspace(0, 1, fd)
+                if k < len(gr) - 1: x[-fd:] *= np.linspace(1, 0, fd); trozos += [x, np.zeros(int(PAUSA_F * SR), np.float32)]
                 else: trozos.append(x)
             a = np.concatenate(trozos); dur = len(a) / SR
             desp = lambda x: x + PAUSA_F * sum(1 for c in cortes[1:-1] if x >= c)
