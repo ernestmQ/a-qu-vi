@@ -14,7 +14,18 @@ import numpy as np, torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from comun import SR, leer, escribir, exportar_mp3, remuestrea, transcribe, fallos, norm, para_voz, guarda_json, recorta, silabas
 
-PAUSA_P = float(os.environ.get("AQ_PAUSA_P", "0.75"))
+PAUSA_P = float(os.environ.get("AQ_PAUSA_P", "0.95"))    # entre párrafos (0,75 + 0,2 de final de frase)
+PAUSA_F = float(os.environ.get("AQ_PAUSA_F", "0.2"))     # silencio extra al final de cada frase dentro del párrafo (guía §3)
+
+
+def silencio_cercano(a, c, rad=0.25):
+    """Punto más silencioso (ventana de 20 ms) a ±rad s del corte previsto: ahí no se parte ninguna palabra."""
+    v, h = int(0.02 * SR), int(0.005 * SR); i0, i1 = max(v, int((c - rad) * SR)), min(len(a) - v, int((c + rad) * SR))
+    mejor, pos = 9.0, int(c * SR)
+    for i in range(i0, i1, h):
+        e = float(np.sqrt((a[i - v // 2:i + v // 2] ** 2).mean()))
+        if e < mejor - 1e-7 or (abs(e - mejor) < 1e-7 and abs(i - c * SR) < abs(pos - c * SR)): mejor, pos = e, i
+    return pos / SR
 
 
 # ---------------- motores ----------------
@@ -155,6 +166,20 @@ def main():
                 cortes.append((W[i][2] + W[i + 1][1]) / 2)
             else: cortes.append(dur * r)
         cortes.append(dur)
+        # pausa de final de frase: se mete en el silencio real más cercano a cada corte interno
+        if PAUSA_F > 0 and len(gr) > 1:
+            cortes = [0.0] + [silencio_cercano(a, c) for c in cortes[1:-1]] + [dur]
+            trozos, f = [], int(0.004 * SR)
+            for k in range(len(gr)):
+                x = a[int(cortes[k] * SR): int(cortes[k + 1] * SR)].copy()
+                if k: x[:f] *= np.linspace(0, 1, f)
+                if k < len(gr) - 1: x[-f:] *= np.linspace(1, 0, f); trozos += [x, np.zeros(int(PAUSA_F * SR), np.float32)]
+                else: trozos.append(x)
+            a = np.concatenate(trozos); dur = len(a) / SR
+            desp = lambda x: x + PAUSA_F * sum(1 for c in cortes[1:-1] if x >= c)
+            W = [(w[0], desp(w[1]), desp(w[2])) for w in W]
+            cortes = [0.0] + [c + PAUSA_F * (i + 1) for i, c in enumerate(cortes[1:-1])] + [dur]
+            escribir(os.path.join(o.salida, "parrafos", pid + ".wav"), a)
         for k, j in enumerate(gr):
             a0, a1 = cortes[k], cortes[k + 1]
             segs.append({**datos[j], "voz": TX[k], "start": round(t + a0, 3), "duration": round(a1 - a0, 3), "end": round(t + a1, 3),
