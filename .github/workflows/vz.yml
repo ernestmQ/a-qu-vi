@@ -2,7 +2,7 @@ name: vz
 # Voz en paralelo: un párrafo por máquina (hasta 20 a la vez), después se unen y se renderiza cada vídeo.
 on:
   push:
-    branches: ["z-*"]
+    branches: ["y-*"]
 permissions:
   contents: write
 jobs:
