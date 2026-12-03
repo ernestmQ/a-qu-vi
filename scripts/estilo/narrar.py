@@ -18,9 +18,12 @@ PAUSA_P = float(os.environ.get("AQ_PAUSA_P", "0.95"))    # entre párrafos (0,75
 PAUSA_F = float(os.environ.get("AQ_PAUSA_F", "0.2"))     # silencio extra al final de cada frase dentro del párrafo (guía §3)
 
 
-def silencio_cercano(a, c, rad=0.25):
-    """Punto más silencioso (ventana de 20 ms) a ±rad s del corte previsto: ahí no se parte ninguna palabra."""
-    v, h = int(0.02 * SR), int(0.005 * SR); i0, i1 = max(v, int((c - rad) * SR)), min(len(a) - v, int((c + rad) * SR))
+def silencio_cercano(a, c, rad=0.25, lim=None):
+    """Punto más silencioso (ventana de 20 ms) a ±rad s del corte previsto, sin salirse del hueco entre la última palabra
+    de una frase y la primera de la siguiente (lim): así la pausa nunca se mete después de una palabra corta («Y», «Lo»)."""
+    v, h = int(0.02 * SR), int(0.005 * SR); lo, hi = c - rad, c + rad
+    if lim: lo, hi = max(lo, lim[0] - 0.03), min(hi, lim[1] + 0.03)
+    i0, i1 = max(v, int(lo * SR)), min(len(a) - v, int(hi * SR))
     mejor, pos = 9.0, int(c * SR)
     for i in range(i0, i1, h):
         e = float(np.sqrt((a[i - v // 2:i + v // 2] ** 2).mean()))
@@ -156,19 +159,19 @@ def main():
         escribir(os.path.join(o.salida, "parrafos", pid + ".wav"), a)
         # frases dentro del párrafo: corte en el final de frase más cercano a la proporción de caracteres
         cs = np.cumsum([len(norm(x)) for x in TX]); wl = np.array([len(norm(w[0])) for w in W], float)
-        wc = np.cumsum(wl) / wl.sum() if len(W) else np.array([]); cortes = [0.0]
+        wc = np.cumsum(wl) / wl.sum() if len(W) else np.array([]); cortes = [0.0]; huecos = []
         for k in range(len(gr) - 1):
             r = cs[k] / cs[-1]
             if len(W) >= 2:
                 i = min(int(np.argmin(np.abs(wc - r))), len(W) - 2)
                 cand = [j for j in range(max(0, i - 3), min(len(W) - 1, i + 4)) if re.search(r"[.?!:;…]$", W[j][0])]
                 if cand: i = min(cand, key=lambda j: (abs(j - i), -(W[j + 1][1] - W[j][2])))
-                cortes.append((W[i][2] + W[i + 1][1]) / 2)
-            else: cortes.append(dur * r)
+                cortes.append((W[i][2] + W[i + 1][1]) / 2); huecos.append((W[i][2], W[i + 1][1]))
+            else: cortes.append(dur * r); huecos.append(None)
         cortes.append(dur)
         # pausa de final de frase: se mete en el silencio real más cercano a cada corte interno
         if PAUSA_F > 0 and len(gr) > 1:
-            cortes = [0.0] + [silencio_cercano(a, c) for c in cortes[1:-1]] + [dur]
+            cortes = [0.0] + [silencio_cercano(a, c, lim=hz) for c, hz in zip(cortes[1:-1], huecos)] + [dur]
             trozos, fd = [], int(0.004 * SR)
             for k in range(len(gr)):
                 x = a[int(cortes[k] * SR): int(cortes[k + 1] * SR)].copy()
