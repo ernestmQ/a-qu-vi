@@ -139,7 +139,7 @@ def main():
     pista, segs, t, info = [np.zeros(int(0.3 * SR), np.float32)], [], 0.3, []
     for gr in grupos_de(datos):
         if solo and not any(datos[j]["id"] in solo or f"p{datos[j].get('p', 0):02d}" in solo for j in gr): continue
-        TX = [para_voz(datos[j].get("sub") or datos[j]["text"]) for j in gr]; texto = " ".join(TX)
+        TX = [para_voz(datos[j].get("voz") or datos[j].get("sub") or datos[j]["text"]) for j in gr]; texto = " ".join(TX)   # «voz»: cómo se lee
         t1 = time.time(); nota, a, W, semilla, f, v = toma(motor, texto, rango); dur = len(a) / SR
         pid = f"p{datos[gr[0]]['p']:02d}" if "p" in datos[gr[0]] else datos[gr[0]]["id"]
         escribir(os.path.join(o.salida, "parrafos", pid + ".wav"), a)
