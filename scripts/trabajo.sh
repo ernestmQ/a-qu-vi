@@ -6,7 +6,7 @@ M=${M:-$HOME/m}; W=/tmp/w; mkdir -p $W
 dec() { openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K1 -in "$1"; }
 enc() { openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K1 -out "$2" -in "$1"; }
 git fetch -q --depth 1 origin "$RAMA" base
-git show "origin/$RAMA:p.bin" > $W/p.bin; dec $W/p.bin | tar -xz -C $W
+git show "origin/$RAMA:p.bin" > $W/p.bin; [ -f $W/lista.json ] || (dec $W/p.bin | tar -xz -C $W)
 VOZ=$(cat $W/voz.txt 2>/dev/null || echo padre)
 cp -r $W/src/. src/
 read -r N COMP MOD EXP < <(python3 -c "import json;e=json.load(open('$W/lista.json'))[$I];print(e['n'],e['comp'],e['mod'],e['exp'])")
@@ -50,7 +50,7 @@ ffmpeg -loglevel error -y -ss $T0 -i $V/final.mp4 -frames:v 1 -vf scale=960:-1 -
 if [ -f "$W/vc/$N.cruda.flac" ]; then cp "$W/vc/$N.cruda.flac" $V/voz.flac; elif [ -z "${REUSO:-}" ]; then ffmpeg -loglevel error -y -i $V/conv.wav -ar 24000 -ac 1 -c:a flac $V/voz.flac; fi
 tar -czf $V/r.tgz -C $V final.mp4 poster.jpg manifest.json qa.json $( [ -f $V/voz.flac ] && echo voz.flac )
 enc $V/r.tgz $V/out-$I.bin
-O="o-${RAMA#c-}-$I"
+O="o-${RAMA#?-}-$I"
 B=$(git hash-object -w $V/out-$I.bin); T=$(printf '100644 blob %s\tout.bin\n' "$B" | git mktree)
 C=$(git -c user.name=r -c user.email=r@r commit-tree "$T" -m o); git push -q -f origin "$C:refs/heads/$O"
 echo "ok $I $(du -h $V/final.mp4 | cut -f1)"

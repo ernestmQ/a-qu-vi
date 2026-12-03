@@ -1,0 +1,129 @@
+name: vz
+# Voz en paralelo: un párrafo por máquina (hasta 20 a la vez), después se unen y se renderiza cada vídeo.
+on:
+  push:
+    branches: ["z-*"]
+permissions:
+  contents: write
+jobs:
+  lista:
+    runs-on: ubuntu-latest
+    outputs:
+      parrafos: ${{ steps.l.outputs.parrafos }}
+      idx: ${{ steps.l.outputs.idx }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: l
+        env:
+          K1: ${{ secrets.K1 }}
+        run: |
+          mkdir -p /tmp/p
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K1 -in p.bin | tar -xz -C /tmp/p
+          python3 - <<'P' >> "$GITHUB_OUTPUT"
+          import json, os
+          L = json.load(open('/tmp/p/lista.json')); it = []
+          for i, e in enumerate(L):
+              if os.path.exists(f"/tmp/p/vc/{e['n']}.flac"): continue   # voz ya hecha: no hay párrafos que generar
+              ps = sorted({s.get('p', 0) for s in json.load(open(f"/tmp/p/g/{e['n']}.json"))['segments']})
+              it += [{"i": i, "p": f"p{p:02d}"} for p in ps]
+          print("parrafos=" + json.dumps(it or [{"i": -1, "p": "ninguno"}]))
+          print("idx=" + json.dumps(list(range(len(L)))))
+          P
+  parrafo:
+    needs: lista
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        x: ${{ fromJson(needs.lista.outputs.parrafos) }}
+    steps:
+      - uses: actions/checkout@v4
+        if: matrix.x.i >= 0
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        if: matrix.x.i >= 0
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        if: matrix.x.i >= 0
+        with:
+          path: ~/.cache/pip
+          key: pip-vz-v1
+      - uses: actions/cache@v4
+        if: matrix.x.i >= 0
+        with:
+          path: ~/.cache/huggingface
+          key: hf-voxcpm-v1
+      - if: matrix.x.i >= 0
+        env:
+          K1: ${{ secrets.K1 }}
+          RAMA: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
+          python -m pip install -q --upgrade pip
+          python -m pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -q soundfile numpy faster-whisper voxcpm
+          dec() { openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K1 -in "$1"; }
+          W=/tmp/w; mkdir -p $W/rq $W/o
+          git fetch -q --depth 1 origin "$RAMA" base
+          git show "origin/$RAMA:p.bin" > $W/p.bin; dec $W/p.bin | tar -xz -C $W
+          git show "origin/base:v-mia-vox.bin" > $W/rq.bin; dec $W/rq.bin | tar -xz -C $W/rq
+          N=$(python3 -c "import json;print(json.load(open('$W/lista.json'))[${{ matrix.x.i }}]['n'])")
+          python scripts/estilo/narrar.py --motor voxcpm --ref-wav $W/rq/ref.wav --ref-txt $W/rq/ref.txt --guion "$W/g/$N.json" --salida $W/o/${{ matrix.x.p }} --nombre x --solo ${{ matrix.x.p }}
+          rm -f $W/o/${{ matrix.x.p }}/x.mp3
+          tar -czf /tmp/pp.tgz -C $W/o ${{ matrix.x.p }}
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K1 -in /tmp/pp.tgz -out /tmp/pp.bin
+      - uses: actions/upload-artifact@v4
+        if: matrix.x.i >= 0
+        with:
+          name: v${{ matrix.x.i }}-${{ matrix.x.p }}
+          path: /tmp/pp.bin
+          retention-days: 1
+  video:
+    needs: [lista, parrafo]
+    if: always() && needs.lista.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        i: ${{ fromJson(needs.lista.outputs.idx) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: v${{ matrix.i }}-*
+          path: /tmp/arts
+      - env:
+          K1: ${{ secrets.K1 }}
+          RAMA: ${{ github.ref_name }}
+          I: ${{ matrix.i }}
+        run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
+          python -m pip install -q soundfile numpy
+          npm ci --silent --no-audit --no-fund
+          W=/tmp/w; mkdir -p $W/vc /tmp/pp
+          git fetch -q --depth 1 origin "$RAMA"
+          git show "origin/$RAMA:p.bin" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K1 | tar -xz -C $W
+          N=$(python3 -c "import json;print(json.load(open('$W/lista.json'))[$I]['n'])")
+          if [ ! -f "$W/vc/$N.flac" ]; then
+            for f in /tmp/arts/*/pp.bin; do openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:K1 -in "$f" | tar -xz -C /tmp/pp; done
+            python scripts/estilo/une_parrafos.py /tmp/pp /tmp/crudo.wav $W/vc/$N.json
+            ffmpeg -loglevel error -y -i /tmp/crudo.wav -ar 24000 -ac 1 -c:a flac $W/vc/$N.cruda.flac
+            cp $W/vc/$N.cruda.flac $W/vc/$N.flac
+          fi
+          M=$HOME/m bash scripts/trabajo.sh
