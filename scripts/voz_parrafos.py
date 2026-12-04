@@ -30,8 +30,13 @@ def norm(t):
     return re.sub(r"[^a-zñ0-9]+", "", t)
 
 def recorta(a, u=0.01):
+    """Silencio de los extremos fuera, sin comerse el final de las palabras (0,25 s tras el último sonido) y con fundidos suaves."""
     i = np.where(np.abs(a) > u)[0]
-    return a[max(0, i[0] - int(.03 * SR)): i[-1] + int(.08 * SR)] if len(i) else a
+    if not len(i): return a
+    x = a[max(0, i[0] - int(.05 * SR)): min(len(a), i[-1] + int(.25 * SR))].copy()
+    fi, fo = min(len(x), int(.01 * SR)), min(len(x), int(.06 * SR))
+    x[:fi] *= np.linspace(0, 1, fi); x[-fo:] *= np.linspace(1, 0, fo)
+    return x
 
 def genera(t):
     """Genera un párrafo entero. Se descarta la toma si la duración por carácter es anómala o si, oída literalmente,

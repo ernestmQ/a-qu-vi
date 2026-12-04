@@ -172,16 +172,19 @@ def main():
         # pausa de final de frase: se mete en el silencio real más cercano a cada corte interno
         if PAUSA_F > 0 and len(gr) > 1:
             cortes = [0.0] + [silencio_cercano(a, c, lim=hz) for c, hz in zip(cortes[1:-1], huecos)] + [dur]
-            trozos, fd = [], int(0.004 * SR)
+            # la pausa solo se mete donde de verdad hay silencio; si el punto aún tiene voz, la frase queda como salió (sin corte audible)
+            rms = lambda c: float(np.sqrt((a[max(0, int(c * SR) - int(.01 * SR)): int(c * SR) + int(.01 * SR)] ** 2).mean()))
+            mete = [rms(c) < 0.004 for c in cortes[1:-1]]
+            trozos, fd = [], int(0.012 * SR)
             for k in range(len(gr)):
                 x = a[int(cortes[k] * SR): int(cortes[k + 1] * SR)].copy()
-                if k: x[:fd] *= np.linspace(0, 1, fd)
-                if k < len(gr) - 1: x[-fd:] *= np.linspace(1, 0, fd); trozos += [x, np.zeros(int(PAUSA_F * SR), np.float32)]
+                if k and mete[k - 1]: x[:fd] *= np.linspace(0, 1, fd)
+                if k < len(gr) - 1 and mete[k]: x[-fd:] *= np.linspace(1, 0, fd); trozos += [x, np.zeros(int(PAUSA_F * SR), np.float32)]
                 else: trozos.append(x)
             a = np.concatenate(trozos); dur = len(a) / SR
-            desp = lambda x: x + PAUSA_F * sum(1 for c in cortes[1:-1] if x >= c)
+            desp = lambda x: x + PAUSA_F * sum(1 for c, mt in zip(cortes[1:-1], mete) if mt and x >= c)
             W = [(w[0], desp(w[1]), desp(w[2])) for w in W]
-            cortes = [0.0] + [c + PAUSA_F * (i + 1) for i, c in enumerate(cortes[1:-1])] + [dur]
+            cortes = [0.0] + [c + PAUSA_F * sum(mete[:i + 1]) for i, c in enumerate(cortes[1:-1])] + [dur]
             escribir(os.path.join(o.salida, "parrafos", pid + ".wav"), a)
         for k, j in enumerate(gr):
             a0, a1 = cortes[k], cortes[k + 1]

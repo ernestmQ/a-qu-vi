@@ -43,8 +43,14 @@ def silabas(t):
 
 
 def recorta(a, sr=SR, u=0.01):
+    """Quita el silencio de los extremos sin comerse el final de las palabras: 0,05 s antes y 0,25 s después
+    del último sonido, con entrada (10 ms) y salida (60 ms) suaves para que no se oiga ningún corte."""
     i = np.where(np.abs(a) > u)[0]
-    return a[max(0, i[0] - int(.03 * sr)): i[-1] + int(.08 * sr)] if len(i) else a
+    if not len(i): return a
+    x = a[max(0, i[0] - int(.05 * sr)): min(len(a), i[-1] + int(.25 * sr))].copy()
+    fi, fo = min(len(x), int(.01 * sr)), min(len(x), int(.06 * sr))
+    x[:fi] *= np.linspace(0, 1, fi); x[-fo:] *= np.linspace(1, 0, fo)
+    return x
 
 
 # ---------- transcripción ----------
