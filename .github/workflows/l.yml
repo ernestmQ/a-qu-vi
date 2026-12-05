@@ -14,7 +14,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for t in $(cat limpiar.txt); do
-            for b in $(git ls-remote --heads origin "c-$t" "y-$t" "m-$t" "r-$t" "o-$t-*" | sed 's#.*refs/heads/##'); do gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$b" >/dev/null; done
-            for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=c-$t&per_page=50" --jq ".workflow_runs[].id") $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=m-$t&per_page=50" --jq ".workflow_runs[].id") $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=y-$t&per_page=50" --jq ".workflow_runs[].id") $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=r-$t&per_page=50" --jq ".workflow_runs[].id"); do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$id" >/dev/null || true; done
+            for b in $(git ls-remote --heads origin "c-$t" "y-$t" "m-$t" "q-$t" "o-$t-*" | sed 's#.*refs/heads/##'); do gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$b" >/dev/null; done
+            for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=c-$t&per_page=50" --jq ".workflow_runs[].id") $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=m-$t&per_page=50" --jq ".workflow_runs[].id") $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=y-$t&per_page=50" --jq ".workflow_runs[].id") $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=q-$t&per_page=50" --jq ".workflow_runs[].id"); do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$id" >/dev/null || true; done
           done
           gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/x" >/dev/null
