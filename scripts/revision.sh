@@ -10,6 +10,7 @@ git show "origin/$RAMA:p.bin" > /tmp/p.bin
 dec /tmp/p.bin | tar -xz -C "$A"
 cd "$A"
 python -c "import json,sys;json.dump(json.load(open('revision.json'))['args'],open('/tmp/args.json','w'))"
+export CHROME=remotion   # el mismo navegador con el que se renderiza el vídeo final (npx remotion render)
 set +e
 python - > "$O/informe.txt" 2>&1 <<'PY'
 import json, subprocess, sys
