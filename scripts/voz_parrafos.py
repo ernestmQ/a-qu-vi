@@ -9,7 +9,7 @@ from numeros import para_voz
 from qwen_tts import Qwen3TTSModel
 
 g, d, ref, reft = sys.argv[1:5]; os.makedirs(d, exist_ok=True)
-PAUSA_P = float(os.environ.get("AQ_PAUSA_P", "0.75"))      # silencio entre párrafos
+PAUSA_P = float(os.environ.get("AQ_PAUSA_P", "0.40"))      # silencio entre párrafos (5-12-2026: 0,75 → 0,40; con el recorte, ≈ 0,7 s de pausa, como una pausa de frase larga)
 PMAX = int(os.environ.get("AQ_PMAX", "430"))               # caracteres máximos por párrafo
 FMAX = int(os.environ.get("AQ_FMAX", "4"))                 # frases del guion máximas por párrafo
 torch.set_num_threads(os.cpu_count() or 4)
@@ -38,6 +38,23 @@ def recorta(a, u=0.01):
     x[:fi] *= np.linspace(0, 1, fi); x[-fo:] *= np.linspace(1, 0, fo)
     return x
 
+def db(x): return float(20 * np.log10(np.sqrt(np.mean(np.square(x))) + 1e-9)) if len(x) else -180.0
+
+def desigual(a, W):
+    """Arranque o final del párrafo poco naturales (5-12-2026, el usuario oyó la voz «indecisa» al empezar los párrafos):
+    · sonido suelto antes de la primera palabra (respiración o titubeo) separado de ella por un hueco;
+    · arranque lento o atropellado: ritmo del primer segundo y medio fuera de 0,8–1,3 veces el del párrafo;
+    · final que se apaga: el último 0,7 s más de 6 dB por debajo de la media del párrafo."""
+    if len(W) < 4: return []
+    mal, t0, t1 = [], W[0][1], W[-1][2]
+    if t0 > 0.15:   # entre el inicio del audio y la primera palabra: ¿hay sonido y luego un hueco?
+        v = [db(a[int(x * SR): int((x + .01) * SR)]) for x in np.arange(0, t0 - 0.02, 0.01)]
+        if v and max(v) > -50 and min(v[int(np.argmax(v)):] or [0]) < -55: mal.append("titubeo al empezar")
+    ritmo = len(W) / max(t1 - t0, 0.5); ini = len([w for w in W if w[1] < t0 + 1.5]) / 1.5
+    if not 0.8 <= ini / ritmo <= 1.3: mal.append(f"arranque {ini / ritmo:.2f}x")
+    if t1 - t0 > 3 and db(a[int((t1 - .7) * SR): int(t1 * SR)]) - db(a[int(t0 * SR): int(t1 * SR)]) < -6: mal.append("final apagado")
+    return mal
+
 def genera(t):
     """Genera un párrafo entero. Se descarta la toma si la duración por carácter es anómala o si, oída literalmente,
     tiene tartamudeos o repeticiones («empe, empe, empecemos»); se reintenta con otra semilla y, si ninguna sale limpia,
@@ -48,11 +65,11 @@ def genera(t):
         torch.manual_seed(semilla)
         w, SR = m.generate_voice_clone(text=t, language="spanish", voice_clone_prompt=P)
         a = recorta(np.asarray(w[0], dtype=np.float32).reshape(-1)); r = len(a) / SR / max(len(t), 1)
-        W = palabras(a); f = fallos(t, W)
-        nota = len(f) * 10 + (0 if 0.045 <= r <= 0.090 else 5) + abs(r - 0.064)
+        W = palabras(a); f = fallos(t, W); e = desigual(a, W)
+        nota = len(f) * 10 + (0 if 0.045 <= r <= 0.090 else 5) + abs(r - 0.064) + 3 * len(e)
         if mejor is None or nota < mejor[0]: mejor = (nota, a, W)
-        if not f and 0.045 <= r <= 0.090: break
-        print(f"  reintento (semilla {semilla}, {r:.3f} s/car, fallos {f}): {t[:60]}", flush=True)
+        if not f and not e and 0.045 <= r <= 0.090: break
+        print(f"  reintento (semilla {semilla}, {r:.3f} s/car, fallos {f}, arranque/final {e}): {t[:60]}", flush=True)
     if mejor[0] >= 5: print(f"  AVISO: sin toma limpia; queda la de nota {mejor[0]:.1f}: {t[:60]}", flush=True)
     return mejor[1], mejor[2]
 
@@ -91,7 +108,7 @@ for i, t in enumerate(TX):
     cur.append(i)
 if cur: grupos.append(cur)
 
-t0 = time.time(); pista, segs, t = [np.zeros(int(0.4 * SR), np.float32)], [], 0.4
+t0 = time.time(); pista, segs, t, audios = [np.zeros(int(0.4 * SR), np.float32)], [], 0.4, []
 for gi, gr in enumerate(grupos):
     texto = " ".join(TX[j] for j in gr); a, W = genera(texto); dur = len(a) / SR
     # fronteras entre frases: proporción de caracteres del guion → palabra de Whisper con la misma proporción acumulada
@@ -113,8 +130,17 @@ for gi, gr in enumerate(grupos):
         a0, a1 = cortes[k], cortes[k + 1]
         pw = [[w[0], round(t + w[1], 3), round(t + w[2], 3)] for w in W if a0 - 0.02 <= (w[1] + w[2]) / 2 < a1]
         segs.append({**datos[j], "voz": TX[j], "start": round(t + a0, 3), "duration": round(a1 - a0, 3), "end": round(t + a1, 3), "palabras": pw})
-    pista += [a, np.zeros(int(PAUSA_P * SR), np.float32)]; t += dur + PAUSA_P
+    audios.append(a); t += dur + PAUSA_P
     print(f"párrafo {gi + 1}/{len(grupos)} ({', '.join(datos[j]['id'] for j in gr)}): {dur:.1f} s, {len(W)} palabras ({time.time() - t0:.0f} s)", flush=True)
+# 5-12-2026: cada párrafo es una generación distinta y puede salir más fuerte o más flojo que el anterior; se iguala
+# la sonoridad de la voz de cada párrafo a la mediana (solo volumen, máximo ±3 dB; nunca tiempo ni tono)
+def sonoridad(x):
+    v = [db(x[k: k + int(.05 * SR)]) for k in range(0, len(x) - int(.05 * SR), int(.05 * SR))]; v = [q for q in v if q > -45]
+    return float(np.mean(v)) if v else -30.0
+nv = [sonoridad(x) for x in audios]; med = float(np.median(nv))
+for x, n in zip(audios, nv):
+    gdb = float(np.clip(med - n, -3, 3)); pista += [x * 10 ** (gdb / 20), np.zeros(int(PAUSA_P * SR), np.float32)]
+print("sonoridad por párrafo (dB):", [round(q, 1) for q in nv], "→ mediana", round(med, 1), flush=True)
 sf.write(f"{d}/crudo.wav", np.concatenate(pista), SR)
 json.dump({"provider": "qwen3-tts-1.7b-base-parrafos", "duration": round(segs[-1]["end"], 3), "segments": segs},
           open(f"{d}/manifest.json", "w"), ensure_ascii=False, indent=1)
