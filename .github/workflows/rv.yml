@@ -1,7 +1,7 @@
 name: rv
 on:
   push:
-    branches: ["r-*"]
+    branches: ["q-*"]
 permissions:
   contents: write
 jobs:

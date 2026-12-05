@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Revisión automática de un vídeo corto (comprueba_video.py de academia-video) con el paquete cifrado de la rama r-*.
+# Revisión automática de un vídeo corto (comprueba_video.py de academia-video) con el paquete cifrado de la rama q-* (r-* es de r.yml).
 # El paquete trae src/, los scripts, los guiones y revision.json con los argumentos. Nada sale en claro:
 # toda la salida va a /tmp/o y se sube cifrada a la rama o-<etiqueta>-0. Variables: RAMA, K1.
 set -euo pipefail
@@ -19,4 +19,4 @@ open("/tmp/o/codigo.txt", "w").write(str(r.returncode))
 PY
 set -e
 echo "revisión terminada"
-bash "$GITHUB_WORKSPACE/scripts/sube.sh" "$O" "o-${RAMA#r-}-0"
+bash "$GITHUB_WORKSPACE/scripts/sube.sh" "$O" "o-${RAMA#q-}-0"
