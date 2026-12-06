@@ -97,7 +97,7 @@ def fallos(t, W):
         if op == "insert" and i1 == 0 and j1 == 0: mal.append("+al empezar: " + " ".join(oi[j1:j2]))   # 6-12-2026: sílaba o palabra suelta antes de la primera palabra (p. ej. «Hoy, un…»)
     for w in W:   # 6-12-2026: palabra estirada («y» de 0,8 s tras una coma): suena a titubeo. Las cifras se excluyen (Whisper junta «treinta por ciento» en «30%»)
         n = norm(w[0])
-        if n and not re.search(r"[0-9]", n) and (w[2] - w[1]) > max(0.6, 0.09 * len(n) + 0.3): mal.append("estirada:" + n)
+        if n and len(n) <= 3 and not re.search(r"[0-9]", n) and (w[2] - w[1]) > 0.85: mal.append("estirada:" + n)   # solo palabras cortas: en las largas Whisper mete la pausa siguiente
     for k in range(1, len(oi)):   # palabra repetida seguida que el texto no repite
         if oi[k] == oi[k - 1] and len(oi[k]) > 2 and not any(esp[q] == esp[q - 1] == oi[k] for q in range(1, len(esp))): mal.append(oi[k] * 2)
     return mal
