@@ -92,7 +92,7 @@ def fallos(t, W):
         extra = oi[j1:j2] if op == "insert" else (oi[j1:j2 - (i2 - i1)] if op == "replace" and j2 - j1 > i2 - i1 else [])
         vecinas = esp[max(0, i1 - 1): i2 + 1]
         for x in extra:   # sobrante que es un trozo o copia de una palabra vecina = tartamudeo/repetición
-            if any(v.startswith(x) or x == v for v in vecinas if len(x) >= 2): mal.append(x)
+            if any(v.startswith(x) or x == v or (x.startswith(v) and len(v) >= 3) for v in vecinas if len(x) >= 2): mal.append(x)   # 6-12-2026: también «esas, esa»
         if op == "insert" and j2 - j1 >= 3: mal.append("+" + " ".join(oi[j1:j2]))
         if op == "insert" and i1 == 0 and j1 == 0: mal.append("+al empezar: " + " ".join(oi[j1:j2]))   # 6-12-2026: sílaba o palabra suelta antes de la primera palabra (p. ej. «Hoy, un…»)
     for k in range(1, len(oi)):   # palabra repetida seguida que el texto no repite
