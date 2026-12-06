@@ -94,7 +94,10 @@ def fallos(t, W):
         for x in extra:   # sobrante que es un trozo o copia de una palabra vecina = tartamudeo/repetición
             if any(v.startswith(x) or x == v or (x.startswith(v) and len(v) >= 3) or (len(x) >= 2 and len(v) >= 3 and x[:2] == v[:2]) or (2 <= len(x) <= 4 and len(v) >= 4 and x[0] == v[0]) for v in vecinas if len(x) >= 2): mal.append(x)   # 6-12-2026: también «esas, esa» y «tietit tiene» (mismo arranque)
         if op == "insert" and j2 - j1 >= 3: mal.append("+" + " ".join(oi[j1:j2]))
-        if op == "insert" and i1 == 0 and j1 == 0: mal.append("+al empezar: " + " ".join(oi[j1:j2]))   # 6-12-2026: sílaba o palabra suelta antes de la primera palabra (p. ej. «Hoy, un…»)
+        if op == "insert" and i1 == 0 and j1 == 0: mal.append("+al empezar: " + " ".join(oi[j1:j2]))
+        if op == "replace":   # 7-12-2026: sílaba pegada delante de la palabra («Departimos» por «Partimos»)
+            for x, v in zip(oi[j1:j2], esp[i1:i2]):
+                if len(v) >= 3 and x != v and x.endswith(v) and len(x) - len(v) >= 1: mal.append("prefijo:" + x)   # 6-12-2026: sílaba o palabra suelta antes de la primera palabra (p. ej. «Hoy, un…»)
     for w in W:   # 6-12-2026: palabra estirada («y» de 0,8 s tras una coma): suena a titubeo. Las cifras se excluyen (Whisper junta «treinta por ciento» en «30%»)
         n = norm(w[0])
         if n and len(n) <= 3 and not re.search(r"[0-9]", n) and (w[2] - w[1]) > 0.85: mal.append("estirada:" + n)   # solo palabras cortas: en las largas Whisper mete la pausa siguiente
