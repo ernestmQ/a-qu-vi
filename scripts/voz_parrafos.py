@@ -92,9 +92,12 @@ def fallos(t, W):
         extra = oi[j1:j2] if op == "insert" else (oi[j1:j2 - (i2 - i1)] if op == "replace" and j2 - j1 > i2 - i1 else [])
         vecinas = esp[max(0, i1 - 1): i2 + 1]
         for x in extra:   # sobrante que es un trozo o copia de una palabra vecina = tartamudeo/repetición
-            if any(v.startswith(x) or x == v or (x.startswith(v) and len(v) >= 3) for v in vecinas if len(x) >= 2): mal.append(x)   # 6-12-2026: también «esas, esa»
+            if any(v.startswith(x) or x == v or (x.startswith(v) and len(v) >= 3) or (len(x) >= 2 and len(v) >= 3 and x[:2] == v[:2]) for v in vecinas if len(x) >= 2): mal.append(x)   # 6-12-2026: también «esas, esa» y «tietit tiene» (mismo arranque)
         if op == "insert" and j2 - j1 >= 3: mal.append("+" + " ".join(oi[j1:j2]))
         if op == "insert" and i1 == 0 and j1 == 0: mal.append("+al empezar: " + " ".join(oi[j1:j2]))   # 6-12-2026: sílaba o palabra suelta antes de la primera palabra (p. ej. «Hoy, un…»)
+    for w in W:   # 6-12-2026: palabra estirada («y» de 0,8 s tras una coma): suena a titubeo. Las cifras se excluyen (Whisper junta «treinta por ciento» en «30%»)
+        n = norm(w[0])
+        if n and not re.search(r"[0-9]", n) and (w[2] - w[1]) > max(0.6, 0.09 * len(n) + 0.3): mal.append("estirada:" + n)
     for k in range(1, len(oi)):   # palabra repetida seguida que el texto no repite
         if oi[k] == oi[k - 1] and len(oi[k]) > 2 and not any(esp[q] == esp[q - 1] == oi[k] for q in range(1, len(esp))): mal.append(oi[k] * 2)
     return mal
