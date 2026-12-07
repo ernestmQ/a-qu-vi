@@ -95,6 +95,9 @@ def fallos(t, W):
             if any(v.startswith(x) or x == v or (x.startswith(v) and len(v) >= 3) or (len(x) >= 2 and len(v) >= 3 and x[:2] == v[:2]) or (2 <= len(x) <= 4 and len(v) >= 4 and x[0] == v[0]) for v in vecinas if len(x) >= 2): mal.append(x)   # 6-12-2026: también «esas, esa» y «tietit tiene» (mismo arranque)
         if op == "insert" and j2 - j1 >= 3: mal.append("+" + " ".join(oi[j1:j2]))
         if op == "insert" and i1 == 0 and j1 == 0: mal.append("+al empezar: " + " ".join(oi[j1:j2]))
+        # 7-12-2026: palabras que faltan (≥ 2 seguidas, «Como la simulación» se tragó) y arranque de párrafo cambiado («La década» → «Ya», «La misma» → «Mi misma»)
+        if op == "delete" and i2 - i1 >= 2 and not any(re.search(r"[0-9]", x) for x in esp[i1:i2]): mal.append("faltan: " + " ".join(esp[i1:i2]))
+        if op == "replace" and i1 == 0 and not any(re.search(r"[0-9]", x) for x in oi[j1:j2]) and "".join(oi[j1:j2]) != "".join(esp[i1:i2]): mal.append("arranque: " + " ".join(oi[j1:j2]))
         if op == "replace":   # 7-12-2026: sílaba pegada delante de la palabra («Departimos» por «Partimos»)
             for x, v in zip(oi[j1:j2], esp[i1:i2]):
                 if len(v) >= 3 and x != v and x.endswith(v) and len(x) - len(v) >= 1: mal.append("prefijo:" + x)   # 6-12-2026: sílaba o palabra suelta antes de la primera palabra (p. ej. «Hoy, un…»)
